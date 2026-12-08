@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Acme Enterprise Support AI</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">A</div>
+        <div>
+          <h2>ACME</h2>
+          <span>ENTERPRISE SUPPORT</span>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active">
+          <span>💬</span> Active Session
+        </button>
+        <button class="nav-item" id="sidebar-export">
+          <span>📥</span> Export Transcript
+        </button>
+        <button class="nav-item" id="sidebar-escalate">
+          <span>🎧</span> Human Escalation
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-card">
+          <div class="status-row">
+            <span class="pulse-dot"></span>
+            <span>Groq Engine: <strong>Online</strong></span>
+          </div>
+          <small>Model: openai/gpt-oss/120b</small>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Chat Workspace -->
+    <section class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1>Acme Support AI</h1>
+          <span class="badge">v2.4 Enterprise</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="export-btn" class="btn-secondary">Export Chat</button>
+          <button id="reset-btn" class="btn-primary">New Session</button>
+        </div>
+      </header>
+
+      <main id="chat-box" class="chat-box">
+        <div class="message bot-message">
+          <div class="avatar bot-avatar">AI</div>
+          <div class="msg-content">
+            <div class="msg-meta">Acme Assistant • Just now</div>
+            <div class="bubble">
+              Hello! Welcome to Acme Enterprise Support. I can help you troubleshoot technical issues, review billing &amp; API documentation, or escalate a ticket to a specialist. How can I assist you today?
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Quick Action Suggestions -->
+      <div id="quick-chips" class="quick-chips">
+        <button class="chip" data-prompt="I need help troubleshooting an API authentication error.">Technical Support</button>
+        <button class="chip" data-prompt="Where can I download my latest enterprise invoice?">Billing &amp; Invoices</button>
+        <button class="chip" data-prompt="What are the rate limits for our Enterprise plan?">API Rate Limits</button>
+        <button class="chip" data-prompt="Please connect me with a human support specialist.">Escalate Ticket</button>
+      </div>
+
+      <div id="error-banner" class="error-banner hidden"></div>
+
+      <form id="chat-form" class="input-bar">
+        <input
+          type="text"
+          id="user-input"
+          placeholder="Ask Acme Assistant anything..."
+          autocomplete="off"
+        />
+        <span id="latency-tag" class="latency-tag">Ready</span>
+        <button type="submit" id="send-btn">Send ➤</button>
+      </form>
+    </section>
+  </div>
+
+  <script src="/static/script.js"></script>
+</body>
+</html>
