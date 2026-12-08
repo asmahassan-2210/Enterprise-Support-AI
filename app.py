@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+from pathlib import Path
 from typing import Dict, List
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
@@ -11,9 +12,14 @@ from groq import Groq, GroqError
 
 load_dotenv()
 
+BASE_DIR = Path(__file__).resolve().parent
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai-gpt-oss/120b")
-DB_PATH = os.getenv("MEMORY_DB_PATH", "support_memory.db")
+
+# Use /tmp on Vercel (read-only project filesystem) and local project folder otherwise
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+default_db_path = "/tmp/support_memory.db" if IS_VERCEL else str(BASE_DIR / "support_memory.db")
+DB_PATH = os.getenv("MEMORY_DB_PATH", default_db_path)
 
 app = FastAPI(title="Enterprise Customer Support AI")
 client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
@@ -27,70 +33,84 @@ BASE_SYSTEM_PROMPT = (
 )
 
 MAX_HISTORY_MESSAGES = 20
+_db_initialized = False
 
 
-# --- SQLite Memory Storage ---
-def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            role TEXT NOT NULL,
-            content TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS customer_memory (
-            session_id TEXT PRIMARY KEY,
-            facts_json TEXT NOT NULL DEFAULT '{}'
-        )
-    """)
-    conn.commit()
-    conn.close()
+def get_db_connection() -> sqlite3.Connection:
+    global _db_initialized
+    db_file = Path(DB_PATH)
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+
+    conn = sqlite3.connect(str(db_file), check_same_thread=False)
+    if not _db_initialized:
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS customer_memory (
+                session_id TEXT PRIMARY KEY,
+                facts_json TEXT NOT NULL DEFAULT '{}'
+            )
+        """)
+        conn.commit()
+        _db_initialized = True
+    return conn
 
 
 def get_history(session_id: str) -> List[Dict[str, str]]:
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
-        (session_id, MAX_HISTORY_MESSAGES),
-    )
-    rows = cur.fetchall()
-    conn.close()
-    rows.reverse()
-    return [{"role": r, "content": c} for r, c in rows]
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (session_id, MAX_HISTORY_MESSAGES),
+        )
+        rows = cur.fetchall()
+        rows.reverse()
+        return [{"role": r, "content": c} for r, c in rows]
+    finally:
+        conn.close()
 
 
 def save_message(session_id: str, role: str, content: str):
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO messages (session_id, role, content) VALUES (?, ?, ?)",
-        (session_id, role, content),
-    )
-    conn.commit()
-    conn.close()
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO messages (session_id, role, content) VALUES (?, ?, ?)",
+            (session_id, role, content),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def clear_history(session_id: str):
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
-    conn.commit()
-    conn.close()
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def get_customer_facts(session_id: str) -> dict:
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("SELECT facts_json FROM customer_memory WHERE session_id = ?", (session_id,))
-    row = cur.fetchone()
-    conn.close()
-    return json.loads(row[0]) if row else {}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT facts_json FROM customer_memory WHERE session_id = ?", (session_id,))
+        row = cur.fetchone()
+        return json.loads(row[0]) if row else {}
+    finally:
+        conn.close()
 
 
 def update_customer_facts(session_id: str, user_msg: str, assistant_msg: str):
@@ -119,31 +139,29 @@ def update_customer_facts(session_id: str, user_msg: str, assistant_msg: str):
             temperature=0.1,
             max_tokens=200,
         )
-        raw = res.choices[0].message.content.strip()
-        # Strip markdown fences if present
+        raw = (res.choices[0].message.content or "").strip()
         if raw.startswith("```"):
             raw = raw.strip("`").removeprefix("json").strip()
         parsed = json.loads(raw)
         if isinstance(parsed, dict):
             merged = {**existing, **parsed}
-            conn = sqlite3.connect(DB_PATH)
-            cur = conn.cursor()
-            cur.execute(
-                """
-                INSERT INTO customer_memory (session_id, facts_json)
-                VALUES (?, ?)
-                ON CONFLICT(session_id) DO UPDATE SET facts_json = excluded.facts_json
-                """,
-                (session_id, json.dumps(merged)),
-            )
-            conn.commit()
-            conn.close()
+            conn = get_db_connection()
+            try:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    INSERT INTO customer_memory (session_id, facts_json)
+                    VALUES (?, ?)
+                    ON CONFLICT(session_id) DO UPDATE SET facts_json = excluded.facts_json
+                    """,
+                    (session_id, json.dumps(merged)),
+                )
+                conn.commit()
+            finally:
+                conn.close()
     except Exception:
-        # Never break the main chat flow if fact extraction fails
+        # Never fail chat responses if fact extraction has an issue
         pass
-
-
-init_db()
 
 
 class ChatRequest(BaseModel):
@@ -169,7 +187,6 @@ async def chat(request: ChatRequest):
 
     session_id = request.session_id.strip() or "default_session"
 
-    # Build dynamic system prompt with remembered customer facts
     facts = get_customer_facts(session_id)
     system_content = BASE_SYSTEM_PROMPT
     if facts:
@@ -224,9 +241,11 @@ async def reset_chat(request: ResetRequest):
     return {"status": "success", "message": "Conversation history cleared."}
 
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
+static_dir = BASE_DIR / "static"
+if static_dir.exists():
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 
 @app.get("/")
 async def serve_frontend():
-    return FileResponse("static/index.html")
+    return FileResponse(str(static_dir / "index.html"))
