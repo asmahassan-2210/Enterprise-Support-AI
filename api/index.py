@@ -173,12 +173,8 @@ class ResetRequest(BaseModel):
 
 
 @app.post("/api/chat")
+@app.post("/api/index")
 async def chat(request: ChatRequest):
-    if not client or not GROQ_API_KEY:
-        raise HTTPException(
-            status_code=500,
-            detail="Server configuration error: GROQ_API_KEY is missing.",
-        )
 
     user_message = request.message.strip()
     if not user_message:
