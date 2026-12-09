@@ -247,5 +247,6 @@ if static_dir.exists():
 
 
 @app.get("/")
+@app.get("/api/index")
 async def serve_frontend():
     return FileResponse(str(static_dir / "index.html"))
