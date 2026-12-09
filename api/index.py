@@ -232,7 +232,7 @@ async def read_memory(session_id: str):
     }
 
 
-@app.post("/api/reset")
+@app.post("/api/chat")
 async def reset_chat(request: ResetRequest):
     session_id = request.session_id.strip()
     if session_id:
