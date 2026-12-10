@@ -27,13 +27,12 @@ def index():
 
 
 @app.route("/api/chat", methods=["POST"])
-@app.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json(silent=True) or {}
     user_message = (data.get("message") or "").strip()
-
     if not user_message:
         return jsonify({"error": "Message is required"}), 400
+    # Call Groq here and return jsonify({"reply": reply_text}), 200
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(chat_history[-10:])
