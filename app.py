@@ -1,9 +1,13 @@
 import os
 from dotenv import load_dotenv
+from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 from groq import Groq
 
 load_dotenv()
+
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
 
 app = Flask(__name__)
 client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
